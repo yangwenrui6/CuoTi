@@ -1,36 +1,63 @@
 """添加错题对话框 - UI组装器"""
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, 
-    QGroupBox, QMessageBox, QScrollArea, QWidget
+    QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
+    QGroupBox, QMessageBox, QScrollArea, QWidget, QApplication
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from mistake_book.ui.components import ImageUploader, OCRPanel, QuestionForm
+from pathlib import Path
+import logging
+
+logger_dialog = logging.getLogger(__name__)
+
+
+class AIAnalyzeWorker(QThread):
+    """AI 分析后台线程"""
+    finished = pyqtSignal(object)  # AIResult or None on error
+
+    def __init__(self, ai_analyzer, image_path, ocr_text=""):
+        super().__init__()
+        self._ai = ai_analyzer
+        self._path = image_path
+        self._ocr_text = ocr_text
+
+    def run(self):
+        # 优先用 OCR 文本分析，兼容所有模型
+        if self._ocr_text:
+            result = self._ai.analyze_text(self._ocr_text)
+        else:
+            result = self._ai.analyze(Path(self._path))
+        self.finished.emit(result)
 
 
 class AddQuestionDialog(QDialog):
     """添加错题对话框 - 使用可复用组件"""
-    
-    def __init__(self, controller, parent=None):
+
+    def __init__(self, controller, parent=None, ai_analyzer=None):
         """
         初始化对话框
-        
+
         Args:
             controller: AddQuestionController实例
+            ai_analyzer: AI 分析器（可选）
         """
         super().__init__(parent)
         self.controller = controller
+        self._ai_analyzer = ai_analyzer
+        self._ai_worker = None
+        self._current_image_path = ""
         self.setWindowTitle("➕ 添加错题")
         self.setMinimumSize(800, 700)
-        
+
         # 创建组件
         self.image_uploader = ImageUploader()
         self.ocr_panel = OCRPanel(controller.question_service)
         self.question_form = QuestionForm()
-        
+
         self._init_ui()
         self._connect_signals()
-        
+
         # 更新OCR状态提示
         self._update_ocr_hint()
     
@@ -51,6 +78,31 @@ class AddQuestionDialog(QDialog):
         upload_group = QGroupBox("📷 图片上传")
         upload_layout = QVBoxLayout()
         upload_layout.addWidget(self.image_uploader)
+
+        # OCR + AI 按钮行
+        recog_btn_layout = QHBoxLayout()
+        self._ocr_btn = QPushButton("🔍 OCR 识别")
+        self._ocr_btn.setStyleSheet(
+            "QPushButton { padding: 8px 16px; background: #ecf0f1; border: none; "
+            "border-radius: 6px; font-size: 12pt; }"
+            "QPushButton:hover { background: #d5dbdb; }"
+        )
+        self._ocr_btn.clicked.connect(self._trigger_ocr)
+        recog_btn_layout.addWidget(self._ocr_btn)
+
+        self._ai_btn = QPushButton("🤖 AI 分析")
+        self._ai_btn.setStyleSheet(
+            "QPushButton { padding: 8px 16px; background: #8e44ad; color: #fff; "
+            "border: none; border-radius: 6px; font-size: 12pt; }"
+            "QPushButton:hover { background: #7d3c98; }"
+            "QPushButton:disabled { background: #bdc3c7; }"
+        )
+        self._ai_btn.clicked.connect(self._trigger_ai)
+        self._ai_btn.setEnabled(self._ai_analyzer is not None
+                                and self._ai_analyzer.is_configured)
+        recog_btn_layout.addWidget(self._ai_btn)
+        upload_layout.addLayout(recog_btn_layout)
+
         upload_layout.addWidget(self.ocr_panel)
         upload_group.setLayout(upload_layout)
         content_layout.addWidget(upload_group)
@@ -106,11 +158,60 @@ class AddQuestionDialog(QDialog):
     
     def _on_image_selected(self, image_path: str):
         """图片选择事件"""
-        # 通知控制器
+        self._current_image_path = image_path
+        self._ai_btn.setEnabled(self._ai_analyzer is not None
+                                and self._ai_analyzer.is_configured)
         self.controller.on_image_selected(image_path)
-        
-        # 触发OCR识别
         self.ocr_panel.recognize_image(image_path)
+
+    def _trigger_ocr(self):
+        """手动触发 OCR"""
+        if self._current_image_path:
+            self.ocr_panel.recognize_image(self._current_image_path)
+
+    def _trigger_ai(self):
+        """手动触发 AI 分析"""
+        if not self._current_image_path or not self._ai_analyzer:
+            return
+        self._ai_btn.setEnabled(False)
+        self._ai_btn.setText("⏳ AI 分析中...")
+        self.ocr_panel.set_status("🤖 AI 正在分析题目，请稍候...")
+
+        # 获取已有的 OCR 文字（如果有的话）
+        current_text = self.question_form.get_data().get("content", "")
+
+        self._ai_worker = AIAnalyzeWorker(
+            self._ai_analyzer, self._current_image_path, current_text
+        )
+        self._ai_worker.finished.connect(self._on_ai_finished)
+        self._ai_worker.start()
+
+    def _on_ai_finished(self, result):
+        """AI 分析完成"""
+        self._ai_btn.setText("🤖 AI 分析")
+        self._ai_btn.setEnabled(True)
+
+        if result and result.success:
+            self.ocr_panel.set_status(
+                f"✅ AI 分析完成 ({result.elapsed_seconds:.1f}s) "
+                f"科目={result.subject}, 题型={result.question_type}"
+            )
+            self.question_form.set_data({
+                "subject": result.subject,
+                "question_type": result.question_type,
+                "content": result.content,
+                "answer": result.answer,
+                "explanation": result.explanation,
+                "difficulty": result.difficulty,
+            })
+            self.question_form.focus_content()
+        else:
+            error = result.error if result else "未知错误"
+            self.ocr_panel.set_status(f"❌ AI 分析失败: {error}")
+            QMessageBox.warning(
+                self, "AI 分析失败",
+                f"{error}\n\n请重试或改用 OCR 识别。"
+            )
     
     def _on_ocr_completed(self, text: str):
         """OCR识别完成"""
@@ -173,31 +274,31 @@ class AddQuestionDialog(QDialog):
     def _update_ocr_hint(self):
         """更新OCR状态提示"""
         if not self.controller.question_service.ocr_engine:
-            # OCR不可用
             self.image_uploader.set_hint_text(
                 "📸 拖拽图片到此处\n或点击上传图片\n"
                 "⚠️ OCR功能未启用"
             )
             return
-        
-        # 检查OCR是否正在初始化
+
         ocr_engine = self.controller.question_service.ocr_engine
         if hasattr(ocr_engine, 'is_initializing') and ocr_engine.is_initializing():
-            # 正在下载模型
             self.image_uploader.set_hint_text(
                 "📸 拖拽图片到此处\n或点击上传图片\n"
                 "⏳ OCR模型正在后台下载中...\n"
                 "（首次使用需要几分钟）"
             )
         elif hasattr(ocr_engine, '_initialized') and ocr_engine._initialized:
-            # 已加载完成
             self.image_uploader.set_hint_text(
                 "📸 拖拽图片到此处\n或点击上传图片\n"
                 "✅ 自动识别文字到题目内容"
             )
         else:
-            # 默认提示
             self.image_uploader.set_hint_text(
                 "📸 拖拽图片到此处\n或点击上传图片\n"
                 "自动识别文字到题目内容"
             )
+
+    def preload_image(self, image_path: str):
+        """预加载图片（用于手机上传等外部触发场景）"""
+        if self.image_uploader.set_image(image_path):
+            self._on_image_selected(image_path)

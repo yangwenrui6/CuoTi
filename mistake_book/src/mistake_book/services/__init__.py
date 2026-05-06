@@ -5,6 +5,7 @@ from .review_service import ReviewService
 from .ui_service import UIService
 from .notification import NotificationService
 from .ocr_engine import OCREngine, EasyOCREngine, create_ocr_engine
+from .http_upload import MobileUploadServer
 
 __all__ = [
     "QuestionService",
@@ -14,4 +15,5 @@ __all__ = [
     "OCREngine",
     "EasyOCREngine",
     "create_ocr_engine",
+    "MobileUploadServer",
 ]

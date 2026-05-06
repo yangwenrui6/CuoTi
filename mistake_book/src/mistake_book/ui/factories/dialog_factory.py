@@ -17,6 +17,9 @@ class DialogFactory:
         self.question_service = services.get('question_service')
         self.review_service = services.get('review_service')
         self.ui_service = services.get('ui_service')
+        self.mobile_server = services.get('mobile_server')
+        self.ai_analyzer = services.get('ai_analyzer')
+        self.settings = services.get('settings')
         self.event_bus = event_bus
     
     def create_add_question_dialog(self, parent=None):
@@ -25,12 +28,12 @@ class DialogFactory:
             AddQuestionController,
             AddQuestionDialog
         )
-        
+
         controller = AddQuestionController(
             self.question_service,
             self.event_bus
         )
-        return AddQuestionDialog(controller, parent)
+        return AddQuestionDialog(controller, parent, ai_analyzer=self.ai_analyzer)
     
     def create_detail_dialog(self, question_data: Dict[str, Any], parent=None):
         """
@@ -135,6 +138,26 @@ class DialogFactory:
         
         return selector
     
+    def create_mobile_upload_dialog(self, parent=None):
+        """
+        创建手机上传对话框
+
+        Args:
+            parent: 父窗口
+        """
+        from mistake_book.ui.dialogs.mobile_upload import MobileUploadDialog
+        return MobileUploadDialog(self.mobile_server, parent)
+
+    def create_api_settings_dialog(self, parent=None):
+        """创建 API 设置对话框"""
+        from mistake_book.ui.dialogs.api_settings import APISettingsDialog
+        dialog = APISettingsDialog(self.settings, parent)
+        dialog.api_saved.connect(self._on_api_saved)
+        return dialog
+
+    def _on_api_saved(self):
+        """API 设置保存后刷新 AI 分析器状态"""
+
     def _on_continue_review(self, parent=None):
         """
         处理继续复习请求 - 重新打开模块选择器

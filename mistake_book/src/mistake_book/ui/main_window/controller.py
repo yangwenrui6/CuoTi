@@ -6,7 +6,8 @@ import logging
 from mistake_book.ui.events.events import (
     QuestionAddedEvent,
     QuestionUpdatedEvent,
-    QuestionDeletedEvent
+    QuestionDeletedEvent,
+    ImageUploadedEvent,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class MainWindowController:
             self.event_bus.subscribe(QuestionAddedEvent, self._on_question_added)
             self.event_bus.subscribe(QuestionUpdatedEvent, self._on_question_updated)
             self.event_bus.subscribe(QuestionDeletedEvent, self._on_question_deleted)
+            self.event_bus.subscribe(ImageUploadedEvent, self._on_image_uploaded)
             logger.debug("已订阅题目相关事件")
     
     def load_questions(self) -> List[Dict[str, Any]]:
@@ -166,13 +168,36 @@ class MainWindowController:
     def start_review(self, parent=None):
         """
         开始复习（显示模块选择器）
-        
+
         Args:
             parent: 父窗口
         """
         logger.info("显示复习模块选择器")
         selector = self.dialog_factory.create_review_module_selector(parent)
         selector.exec()
+
+    def show_mobile_upload(self, parent=None):
+        """
+        显示手机上传对话框
+
+        Args:
+            parent: 父窗口
+        """
+        logger.info("显示手机上传对话框")
+        dialog = self.dialog_factory.create_mobile_upload_dialog(parent)
+        dialog.exec()
+        self.refresh_current_view()
+
+    def show_api_settings(self, parent=None):
+        """
+        显示 API 设置对话框
+
+        Args:
+            parent: 父窗口
+        """
+        logger.info("显示 API 设置对话框")
+        dialog = self.dialog_factory.create_api_settings_dialog(parent)
+        dialog.exec()
     
     def delete_question(self, question_id: int) -> Tuple[bool, str]:
         """
@@ -216,9 +241,22 @@ class MainWindowController:
     def _on_question_deleted(self, event: QuestionDeletedEvent):
         """
         题目删除事件处理
-        
+
         Args:
             event: 题目删除事件
         """
         logger.info(f"处理题目删除事件: {event.question_id}")
+        self.refresh_current_view()
+
+    def _on_image_uploaded(self, event: ImageUploadedEvent):
+        """
+        手机上传图片事件处理 - 自动打开添加错题对话框
+
+        Args:
+            event: 图片上传事件
+        """
+        logger.info(f"处理手机上传图片: {event.image_path}")
+        dialog = self.dialog_factory.create_add_question_dialog(None)
+        dialog.preload_image(event.image_path)
+        dialog.exec()
         self.refresh_current_view()

@@ -47,3 +47,9 @@ class OCRCompletedEvent(Event):
 class FilterChangedEvent(Event):
     """筛选条件变化事件"""
     filters: Dict[str, Any]
+
+
+@dataclass
+class ImageUploadedEvent(Event):
+    """手机上传图片事件"""
+    image_path: str

@@ -105,7 +105,12 @@ class MainWindow(QMainWindow):
         toolbar.addAction(review_action)
         
         toolbar.addSeparator()
-        
+
+        # 手机上传
+        upload_action = QAction("📱 手机上传", self)
+        upload_action.triggered.connect(self._on_mobile_upload_clicked)
+        toolbar.addAction(upload_action)
+
         # 刷新
         refresh_action = QAction("🔄 刷新", self)
         refresh_action.setShortcut(QKeySequence("F5"))
@@ -184,6 +189,16 @@ class MainWindow(QMainWindow):
         """复习按钮点击"""
         logger.info("点击开始复习按钮")
         self.controller.start_review(self)
+
+    def _on_mobile_upload_clicked(self):
+        """手机上传按钮点击"""
+        logger.info("点击手机上传按钮")
+        self.controller.show_mobile_upload(self)
+
+    def _on_api_settings_clicked(self):
+        """API 设置按钮点击"""
+        logger.info("点击 API 设置按钮")
+        self.controller.show_api_settings(self)
     
     def _on_refresh_clicked(self):
         """刷新按钮点击"""
