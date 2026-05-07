@@ -15,14 +15,15 @@ PROVIDER_PRESETS = {
     "deepseek": {
         "label": "DeepSeek",
         "api_base": "https://api.deepseek.com",
-        "model": "deepseek-chat",
+        "model": "deepseek-v4-flash",
         "vision_supported": False,
         "models": [
-            "deepseek-chat",
+            "deepseek-v4-flash",
             "deepseek-v4-pro",
-            "deepseek-v4-pro[1m]",
+            "deepseek-chat",
             "deepseek-reasoner",
         ],
+        "tier": "注册送 10 元额度",
     },
     "qwen": {
         "label": "通义千问",
@@ -32,11 +33,12 @@ PROVIDER_PRESETS = {
         "models": [
             "qwen3.6-plus",
             "qwen3.6-flash",
-            "qwen-vl-plus",
-            "qwen-vl-max",
             "qwen-plus",
             "qwen-max",
+            "qwen-vl-plus",
+            "qwen-vl-max",
         ],
+        "tier": "免费 100w Token / 月",
     },
     "custom": {
         "label": "自定义",
@@ -44,21 +46,25 @@ PROVIDER_PRESETS = {
         "model": "",
         "vision_supported": False,
         "models": [],
+        "tier": "",
     },
+}
+
+# 模型推荐说明，UI 可用来展示
+MODEL_TIPS = {
+    "qwen3.6-plus": "推理",
+    "qwen3.6-flash": "快速",
+    "qwen-vl-plus": "视觉",
+    "qwen-vl-max": "视觉",
+    "deepseek-v4-flash": "推荐",
+    "deepseek-v4-pro": "最强",
+    "deepseek-chat": "旧版",
+    "deepseek-reasoner": "旧推理",
 }
 
 SYSTEM_PROMPT_TEXT = """你是一个错题分析助手。用 JSON 返回分析结果，内容简洁。
 
 任务：提取题目、给出答案、分步解题、分析知识点和易错点。
-
-科目: 数学/语文/英语/物理/化学/生物/历史/地理/政治/其他
-题型: 选择题/填空题/简答题/计算题/判断题/其他
-难度: 1(基础)~5(压轴)
-
-只返回 JSON:
-{"subject":"","type":"","content":"","answer":"","explanation":"1. \\n2. ","analysis":"知识点: \\n易错点: ","difficulty":3}"""
-
-SYSTEM_PROMPT_VISION = """你是错题分析助手。看图片，用 JSON 返回分析。
 
 科目: 数学/语文/英语/物理/化学/生物/历史/地理/政治/其他
 题型: 选择题/填空题/简答题/计算题/判断题/其他
@@ -113,51 +119,61 @@ class AIResult:
     raw_response: str = ""
 
 
+def call_llm_api(api_key: str, api_base: str, model: str,
+                 messages: list, temperature: float = 0.1,
+                 max_tokens: int = 1024, timeout: int = 90) -> str:
+    """调用 OpenAI 兼容 API — 用内置 urllib，无第三方依赖"""
+    import json as _json
+    import urllib.request
+
+    url = f"{api_base}/chat/completions"
+    body = _json.dumps({
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }).encode("utf-8")
+
+    body_kb = len(body) / 1024
+    logger.info(f"LLM API 请求, body={body_kb:.0f}KB, timeout={timeout}s")
+
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+    )
+    resp = urllib.request.urlopen(req, timeout=timeout)
+    data = _json.loads(resp.read().decode("utf-8"))
+    return data["choices"][0]["message"]["content"]
+
+
 class AIAnalyzer:
     """AI 分析器 - 使用 OpenAI 兼容 API"""
 
     def __init__(self, settings=None):
         self._settings = settings
-        # Lazy import openai
         self._client = None
 
     @property
     def is_configured(self) -> bool:
         if self._settings:
-            return self._settings.is_ai_configured()
+            return bool(self._settings.ai_api_key and self._settings.ai_api_base)
         return False
 
     def _api_request(self, messages: list, max_tokens: int = 1024) -> str:
-        """调用 API — 用内置 urllib，主线程执行"""
-        import json as _json
-        import urllib.request
-        import urllib.error
-        import threading
-
-
-        url = f"{self._settings.ai_api_base}/chat/completions"
-        body = _json.dumps({
-            "model": self._settings.ai_model,
-            "messages": messages,
-            "temperature": 0.1,
-            "max_tokens": max_tokens,
-        }).encode("utf-8")
-
-        timeout = min(self._settings.ai_timeout, 60)
-        body_kb = len(body) / 1024
-        logger.info(f"API 请求(urllib), body={body_kb:.0f}KB, timeout={timeout}s")
-
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={
-                "Authorization": f"Bearer {self._settings.get_ai_api_key()}",
-                "Content-Type": "application/json",
-            },
+        """调用 API — 封装公共函数"""
+        return call_llm_api(
+            api_key=self._settings.ai_api_key,
+            api_base=self._settings.ai_api_base,
+            model=self._settings.ai_model,
+            messages=messages,
+            temperature=0.1,
+            max_tokens=max_tokens,
+            timeout=min(self._settings.ai_timeout, 60),
         )
-        resp = urllib.request.urlopen(req, timeout=timeout)
-        data = _json.loads(resp.read().decode("utf-8"))
-        return data["choices"][0]["message"]["content"]
 
     def analyze(self, image_path: Path) -> AIResult:
         """
@@ -363,8 +379,7 @@ class AIAnalyzer:
                 timeout=15,
             )
             start = time.time()
-            response = self._call_api_with_timeout(
-                client.chat.completions.create,
+            response = client.chat.completions.create(
                 model=model,
                 messages=[
                     {"role": "user", "content": "Hi"},

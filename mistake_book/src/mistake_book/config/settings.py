@@ -9,12 +9,21 @@ from pathlib import Path
 @dataclass
 class Settings:
     """应用配置"""
-    theme: str = "light"  # light/dark
+    theme: str = "light"
     database_path: str = ""
     backup_enabled: bool = True
     backup_interval_days: int = 7
-    ocr_engine: str = "paddleocr"  # paddleocr/tesseract
+    ocr_engine: str = "paddleocr"  # paddleocr / easyocr
 
+    # AI 配置
+    ai_provider: str = "deepseek"
+    ai_api_key: str = ""
+    ai_api_base: str = ""
+    ai_model: str = ""
+    ai_timeout: int = 90
+    ai_vision_enabled: bool = False
+
+    # 复习算法参数
     review_algorithm_params: Dict[str, Any] = field(default_factory=lambda: {
         "easy_bonus": 1.3,
         "interval_modifier": 1.0,

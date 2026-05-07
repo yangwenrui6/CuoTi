@@ -1,4 +1,4 @@
-"""OCR引擎（EasyOCR）"""
+"""OCR引擎 — 支持 EasyOCR / PaddleOCR 切换"""
 
 from pathlib import Path
 from abc import ABC, abstractmethod
@@ -12,19 +12,36 @@ logger = logging.getLogger(__name__)
 
 class OCREngine(ABC):
     """OCR引擎抽象基类"""
-    
+
     @abstractmethod
     def recognize(self, image_path: Path) -> str:
         """识别图片中的文字"""
         pass
-    
+
     @abstractmethod
     def is_available(self) -> bool:
         """检查引擎是否可用"""
         pass
 
+    def is_initializing(self) -> bool:
+        """检查是否正在初始化（默认 False，子类可重写）"""
+        return False
+
+    def wait_for_init(self, timeout: float = None) -> bool:
+        """等待初始化完成（默认 True，子类可重写）"""
+        return True
+
+    @property
+    def engine_name(self) -> str:
+        """引擎名称，子类重写"""
+        return self.__class__.__name__
+
 
 class EasyOCREngine(OCREngine):
+
+    @property
+    def engine_name(self) -> str:
+        return "EasyOCR"
     """EasyOCR实现 - 纯Python OCR引擎,支持中文"""
     
     def __init__(self, langs: list = None):
@@ -271,34 +288,177 @@ class EasyOCREngine(OCREngine):
             raise
 
 
-def create_ocr_engine(async_init: bool = False) -> Optional[OCREngine]:
+class PaddleOCREngine(OCREngine):
+    """PaddleOCR 引擎 — 中文识别准确率更高"""
+
+    @property
+    def engine_name(self) -> str:
+        return "PaddleOCR"
+
+    def __init__(self, lang: str = "ch"):
+        self.lang = lang
+        self.ocr = None
+        self._initialized = False
+        self._init_attempted = False
+        self._init_lock = threading.Lock()
+        self._init_thread = None
+        self._on_init_complete = None
+
+    def _lazy_init(self):
+        with self._init_lock:
+            if self._init_attempted:
+                return
+            self._init_attempted = True
+
+        try:
+            from paddleocr import PaddleOCR
+            logger.info("正在初始化 PaddleOCR...")
+            self.ocr = PaddleOCR(lang=self.lang)
+            self._initialized = True
+            logger.info(f"PaddleOCR 初始化成功 (语言: {self.lang})")
+        except ImportError:
+            logger.error("PaddleOCR 未安装, 请运行: pip install paddlepaddle paddleocr")
+        except RuntimeError as e:
+            logger.error(f"PaddleOCR 初始化失败 (可能缺少 paddlepaddle): {e}")
+            logger.error("请安装: pip install paddlepaddle -i https://www.paddlepaddle.org.cn/packages/stable/cpu/")
+        except Exception as e:
+            logger.error(f"PaddleOCR 初始化失败: {e}")
+
+    def _lazy_init_async(self):
+        with self._init_lock:
+            if self._init_attempted:
+                return
+            self._init_attempted = True
+            self._init_thread = threading.Thread(
+                target=self._lazy_init_worker,
+                name="PaddleOCR-Init",
+                daemon=True,
+            )
+            self._init_thread.start()
+            logger.info("PaddleOCR 模型正在后台加载...")
+
+    def _lazy_init_worker(self):
+        try:
+            from paddleocr import PaddleOCR
+            self.ocr = PaddleOCR(lang=self.lang)
+            self._initialized = True
+            logger.info(f"PaddleOCR 后台初始化成功 (语言: {self.lang})")
+            if self._on_init_complete:
+                self._on_init_complete()
+        except ImportError:
+            logger.error("PaddleOCR 未安装")
+        except RuntimeError as e:
+            logger.error(f"PaddleOCR 初始化失败 (可能缺少 paddlepaddle): {e}")
+        except Exception as e:
+            logger.error(f"PaddleOCR 后台初始化失败: {e}")
+
+    def set_init_complete_callback(self, callback):
+        self._on_init_complete = callback
+
+    def is_available(self) -> bool:
+        if self._init_attempted:
+            return self._initialized and self.ocr is not None
+        try:
+            import paddleocr
+            return True
+        except ImportError:
+            return False
+
+    def is_initializing(self) -> bool:
+        return self._init_attempted and not self._initialized
+
+    def wait_for_init(self, timeout: float = None) -> bool:
+        if self._init_thread and self._init_thread.is_alive():
+            self._init_thread.join(timeout)
+        return self._initialized
+
+    def recognize(self, image_path: Path) -> str:
+        if not self._init_attempted:
+            self._lazy_init()
+
+        if self.is_initializing():
+            logger.info("等待 PaddleOCR 模型加载完成...")
+            if not self.wait_for_init(timeout=300):
+                raise RuntimeError("PaddleOCR 模型加载超时（5分钟）")
+
+        if not self._initialized or not self.ocr:
+            raise RuntimeError("PaddleOCR 引擎未初始化")
+
+        try:
+            # 先用 PIL 缩放大图，避免 PaddleOCR 的 max_side_limit 报错
+            from PIL import Image
+            img = Image.open(image_path)
+            w, h = img.size
+            max_side = 2400
+            if max(w, h) > max_side:
+                ratio = max_side / max(w, h)
+                img = img.resize((int(w * ratio), int(h * ratio)), Image.Resampling.LANCZOS)
+                logger.debug(f"图片已缩放: {w}x{h} → {img.size[0]}x{img.size[1]}")
+
+            import numpy as np
+            img_array = np.array(img.convert('RGB'))
+
+            results = self.ocr.predict(img_array)
+            if not results:
+                logger.warning("未识别到任何文字")
+                return ""
+
+            lines = []
+            for page in results:
+                data = page.json.get('res', {})
+                texts = data.get('rec_texts', [])
+                scores = data.get('rec_scores', [])
+                for text, score in zip(texts, scores):
+                    if isinstance(score, (int, float)) and score > 0.5:
+                        lines.append(text)
+                        logger.debug(f"识别: {text} (置信度: {score:.2f})")
+
+            recognized_text = "\n".join(lines)
+            logger.info(f"识别成功, 共 {len(lines)} 行文字")
+            return recognized_text
+
+        except Exception as e:
+            logger.error(f"PaddleOCR 识别失败: {e}")
+            raise
+
+
+def create_ocr_engine(engine_type: str = "easyocr", async_init: bool = False) -> Optional[OCREngine]:
     """
-    创建OCR引擎（延迟初始化）
-    
+    创建 OCR 引擎
+
     Args:
-        async_init: 是否异步初始化（后台线程加载模型）
-    
-    Returns:
-        EasyOCR引擎实例（未初始化，将在首次使用时初始化）
+        engine_type: 引擎类型 "easyocr" / "paddleocr"
+        async_init: 是否异步初始化
     """
-    try:
-        # 只检查easyocr是否已安装，不立即初始化
-        import easyocr
-        # 使用中文+英文模型以支持中英文混合识别
-        engine = EasyOCREngine(langs=['ch_sim', 'en'])
-        
-        if async_init:
-            # 异步初始化：在后台线程中加载模型
-            engine._lazy_init_async()
-            logger.info("OCR引擎已准备就绪（正在后台加载模型，不影响程序使用）")
-        else:
-            # 同步初始化：首次使用时才加载
-            logger.info("OCR引擎已准备就绪（将在首次使用时加载模型）")
-        
-        return engine
-    except ImportError:
-        logger.warning("EasyOCR未安装,OCR功能将被禁用")
-        return None
-    except Exception as e:
-        logger.error(f"OCR引擎准备失败: {e}")
-        return None
+    engine_type = engine_type.lower()
+
+    if engine_type == "paddleocr":
+        try:
+            import paddleocr
+            engine = PaddleOCREngine(lang="ch")
+            if async_init:
+                engine._lazy_init_async()
+                logger.info("PaddleOCR 引擎已准备就绪（后台加载中）")
+            else:
+                logger.info("PaddleOCR 引擎已准备就绪（首次使用时加载）")
+            return engine
+        except ImportError:
+            logger.warning("PaddleOCR 未安装, 尝试降级到 EasyOCR")
+            engine_type = "easyocr"
+
+    if engine_type == "easyocr":
+        try:
+            import easyocr
+            engine = EasyOCREngine(langs=['ch_sim', 'en'])
+            if async_init:
+                engine._lazy_init_async()
+                logger.info("EasyOCR 引擎已准备就绪（后台加载中）")
+            else:
+                logger.info("EasyOCR 引擎已准备就绪（首次使用时加载）")
+            return engine
+        except ImportError:
+            logger.warning("EasyOCR 未安装, OCR 功能将被禁用")
+            return None
+
+    logger.warning(f"未知 OCR 引擎: {engine_type}")
+    return None

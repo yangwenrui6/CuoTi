@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>错题本 V2 — Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;min-height:100vh;max-width:480px;margin:0 auto}
+
+.header{background:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e8e8e8;position:sticky;top:0;z-index:10}
+.header h1{font-size:18px}
+.header-right{display:flex;gap:8px;align-items:center}
+.badge{background:#27ae60;color:#fff;border-radius:10px;padding:2px 10px;font-size:13px}
+.ai-badge{background:#8e44ad;color:#fff;border-radius:10px;padding:2px 10px;font-size:11px}
+
+.list{padding:8px}
+.list-empty{text-align:center;padding:60px 20px;color:#95a5a6;font-size:14px}
+.list-empty .icon{font-size:48px;margin-bottom:12px}
+
+.qcard{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start;box-shadow:0 1px 3px rgba(0,0,0,.06);cursor:pointer}
+.qcard .thumb{width:60px;height:60px;border-radius:6px;object-fit:cover;flex-shrink:0;background:#ecf0f1}
+.qcard .info{flex:1;min-width:0}
+.qcard .row1{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.qcard .meta{font-size:11px;color:#95a5a6}
+.qcard .badge-sm{font-size:10px;padding:1px 6px;border-radius:8px;font-weight:500}
+.badge-pending{background:#fff3cd;color:#856404}
+.badge-done{background:#d4edda;color:#155724}
+.qcard .content{font-size:13px;color:#2c3e50;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.4;transition:.2s}
+.qcard .extra{font-size:12px;color:#666;margin-top:4px;display:none}
+.qcard.expanded .content{display:block;-webkit-line-clamp:unset;overflow:visible}
+.qcard.expanded .extra{display:block}
+.qcard .del{position:absolute;top:8px;right:8px;width:22px;height:22px;background:#e74c3c;color:#fff;border:none;border-radius:50%;font-size:12px;cursor:pointer;line-height:22px;text-align:center;z-index:1}
+
+.bottom-bar{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;background:#fff;padding:10px 16px;border-top:1px solid #e8e8e8;display:none;gap:8px;z-index:20}
+.bottom-bar.show{display:flex}
+.bottom-bar button{flex:1;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
+.btn-clear{background:#ecf0f1;color:#e74c3c}
+.btn-ai-batch{background:#8e44ad;color:#fff}
+.btn-ai-batch:disabled{background:#bdc3c7;cursor:not-allowed}
+.btn-submit{background:#27ae60;color:#fff}
+.btn-submit:disabled{background:#bdc3c7;cursor:not-allowed}
+
+.fab{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#3498db;color:#fff;border:none;border-radius:24px;padding:14px 56px;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(52,152,219,.4);z-index:19}
+.fab:active{background:#2980b9}
+
+/* Modal */
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;background:#f0f2f5;z-index:100;overflow-y:auto;display:none}
+.modal.show{display:block}
+.modal-head{background:#fff;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5;border-bottom:1px solid #e8e8e8}
+.modal-head h2{font-size:16px}
+.modal-head button{background:none;border:none;font-size:14px;color:#3498db;cursor:pointer}
+.step{background:#fff;border-radius:10px;padding:14px;margin:12px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:none}
+.step.active{display:block}
+.step .center{text-align:center;padding:16px}
+
+/* Crop */
+.crop-container{position:relative;width:100%;max-height:70vh;overflow:auto;border-radius:8px;background:#111;touch-action:none;user-select:none}
+.crop-container img{display:block;width:100%;height:auto}
+.crop-box{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move}
+.crop-handle{position:absolute;bottom:-8px;right:-8px;width:22px;height:22px;background:#fff;border:2px solid #27ae60;border-radius:50%;cursor:nwse-resize}
+.crop-actions{display:flex;gap:8px;margin-top:8px}
+.crop-actions button{flex:1;padding:10px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}
+.btn-secondary{background:#ecf0f1;color:#2c3e50}
+.btn-primary{background:#27ae60;color:#fff}
+
+/* Form */
+.form-group{margin-bottom:8px}
+.form-group label{display:block;font-size:12px;color:#2c3e50;font-weight:500;margin-bottom:3px}
+.form-group input,.form-group select,.form-group textarea{width:100%;padding:8px 10px;border:1px solid #dcdfe6;border-radius:6px;font-size:14px;background:#fff}
+.form-group textarea{min-height:100px;resize:vertical;font-size:14px;line-height:1.5}
+.form-row{display:flex;gap:6px}
+.form-row .form-group{flex:1}
+.btn{display:block;width:100%;padding:11px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
+.btn-save{background:#27ae60;color:#fff;margin-top:8px}
+.btn-save:disabled{background:#bdc3c7;cursor:not-allowed}
+.hint{font-size:12px;color:#7f8c8d;text-align:center;padding:6px}
+
+/* AI progress */
+.ai-progress{text-align:center;padding:24px 16px}
+.ai-progress .spinner{width:40px;height:40px;border:3px solid #e8e8e8;border-top-color:#8e44ad;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ai-progress .msg{font-size:14px;color:#8e44ad;margin-top:8px}
+.ai-progress .sub{font-size:12px;color:#999;margin-top:4px}
+
+/* Toast */
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);padding:10px 24px;border-radius:8px;font-size:14px;color:#fff;z-index:200;display:none;max-width:90%;text-align:center;white-space:pre-line}
+.toast.ok{background:#27ae60}
+.toast.err{background:#e74c3c}
+.toast.info{background:#8e44ad}
+
+/* Chat */
+.chat-fab{display:inline-block;background:#8e44ad;color:#fff;border:none;border-radius:14px;padding:4px 14px;font-size:13px;cursor:pointer;margin-left:8px}
+.chat-fab.show{display:inline-block}
+.chat-fab.hidden{display:none}
+.chat-panel{position:fixed;top:0;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;background:#fff;z-index:150;display:none;flex-direction:column}
+.chat-panel.open{display:flex}
+.chat-head{background:#8e44ad;color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between}
+.chat-head h2{font-size:16px}
+.chat-head button{background:none;border:none;color:#fff;font-size:14px;cursor:pointer}
+.chat-body{flex:1;overflow-y:auto;padding:12px;background:#f5f3f7}
+.chat-msg{margin-bottom:10px;display:flex;gap:8px}
+.chat-msg.user{justify-content:flex-end}
+.chat-msg .bubble{max-width:80%;padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.5;white-space:pre-line}
+.chat-msg.ai .bubble{background:#fff;border:1px solid #e0d7e8;border-radius:12px 12px 12px 4px}
+.chat-msg.user .bubble{background:#8e44ad;color:#fff;border-radius:12px 12px 4px 12px}
+.chat-msg .ref{display:inline-block;background:#f0e6f6;color:#8e44ad;padding:2px 8px;border-radius:4px;font-size:11px;margin:2px;cursor:pointer}
+.chat-foot{padding:10px;border-top:1px solid #e8e8e8;display:flex;gap:8px;background:#fff}
+.chat-foot input{flex:1;padding:10px;border:1px solid #dcdfe6;border-radius:20px;font-size:14px}
+.chat-foot button{width:40px;height:40px;background:#8e44ad;color:#fff;border:none;border-radius:50%;font-size:18px;cursor:pointer;flex-shrink:0}
+.chat-quick{padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap;background:#fff;border-top:1px solid #f0f0f0}
+.chat-quick button{font-size:11px;padding:4px 12px;border:1px solid #d5c6e0;border-radius:12px;background:#f8f4ff;color:#8e44ad;cursor:pointer;white-space:nowrap}
+.chat-quick button:active{background:#8e44ad;color:#fff}
+.chat-typing{display:flex;gap:4px;padding:8px 14px}
+.chat-typing span{width:8px;height:8px;background:#bbb;border-radius:50%;animation:bounce 1.2s infinite}
+.chat-typing span:nth-child(2){animation-delay:.2s}
+.chat-typing span:nth-child(3){animation-delay:.4s}
+@keyframes bounce{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-8px)}}
+
+/* Completed overlay on fab */
+.fab.complete{background:#8e44ad}
+</style>
+</head>
+<body>
+
+<!-- ============ MAIN PAGE ============ -->
+<div id="mainPage">
+  <div class="header">
+    <h1>错题本</h1>
+    <div class="header-right">
+      <button class="chat-fab hidden" id="chatFab" onclick="toggleChat()">💬 AI 助手</button>
+      <span class="ai-badge" id="aiBadge" style="display:none">AI 就绪</span>
+      <span class="badge" id="badge">0 题</span>
+    </div>
+  </div>
+
+  <div class="list" id="questionList">
+    <div class="list-empty">
+      <div class="icon">📋</div>
+      <div>还没有题目</div>
+      <div style="margin-top:4px">点击下方按钮开始添加</div>
+    </div>
+  </div>
+
+  <button class="fab" id="fabBtn" onclick="openModal()">+ 拍照添加</button>
+
+  <div class="bottom-bar" id="bottomBar">
+    <button class="btn-clear" onclick="clearAll()">清空</button>
+    <button class="btn-ai-batch" id="aiBatchBtn" onclick="aiBatchAnalyze()">🤖 AI 批量分析</button>
+    <button class="btn-submit" id="submitAllBtn" onclick="submitAll()">📤 提交</button>
+  </div>
+</div>
+
+<!-- ============ MODAL ============ -->
+<div class="modal" id="modal">
+  <div class="modal-head">
+    <button onclick="closeModal()">← 返回</button>
+    <h2 id="modalTitle">拍照</h2>
+    <button id="cropSkipBtn" style="display:none" onclick="skipCrop()">跳过裁剪</button>
+  </div>
+
+  <!-- Step 1: Camera -->
+  <div class="step active" id="step1">
+    <div class="center" onclick="simulatePickImage()">
+      <div style="font-size:48px">📷</div>
+      <div style="font-size:15px;color:#2c3e50;margin-top:10px">点击拍照或从相册选择</div>
+      <div style="font-size:12px;color:#95a5a6;margin-top:4px">支持 JPG / PNG</div>
+    </div>
+  </div>
+
+  <!-- Step 2: Crop -->
+  <div class="step" id="step2">
+    <div class="crop-container" id="cropContainer">
+      <img id="cropImg">
+      <div class="crop-box" id="cropBox"><div class="crop-handle" id="cropHandle"></div></div>
+    </div>
+    <div class="crop-actions">
+      <button class="btn-secondary" onclick="simulatePickImage()">重拍</button>
+      <button class="btn-primary" onclick="confirmCrop()">确认裁剪 ✓</button>
+    </div>
+  </div>
+
+  <!-- Step 3: OCR -->
+  <div class="step" id="step3">
+    <div class="ai-progress">
+      <div class="spinner"></div>
+      <div class="msg">⏳ OCR 识别中……</div>
+    </div>
+    <div class="hint">识别完成后将保存到题目列表</div>
+  </div>
+</div>
+
+<!-- EDIT MODAL -->
+<div class="modal" id="editModal">
+  <div class="modal-head">
+    <button onclick="closeEdit()">← 返回</button>
+    <h2>查看 / 编辑</h2>
+    <button style="color:#e74c3c" onclick="deleteCurrent()">删除</button>
+  </div>
+  <div style="padding:12px">
+    <img id="editThumb" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;margin-bottom:10px">
+    <div class="form-row">
+      <div class="form-group"><label>科目</label><select id="editSubject"><option value="">请选择</option><option value="数学">数学</option><option value="语文">语文</option><option value="英语">英语</option><option value="物理">物理</option><option value="化学">化学</option><option value="生物">生物</option><option value="地理">地理</option><option value="政治">政治</option><option value="其他">其他</option></select></div>
+      <div class="form-group"><label>题型</label><select id="editType"><option value="">请选择</option><option value="选择题">选择题</option><option value="填空题">填空题</option><option value="简答题">简答题</option><option value="计算题">计算题</option><option value="判断题">判断题</option><option value="其他">其他</option></select></div>
+    </div>
+    <div class="form-group"><label>题目内容</label><textarea id="editContent" oninput="autoResize(this)"></textarea></div>
+    <div class="form-group"><label>正确答案</label><textarea id="editAnswer" oninput="autoResize(this)"></textarea></div>
+    <div class="form-group"><label>解析 / 笔记</label><textarea id="editExplanation" oninput="autoResize(this)"></textarea></div>
+    <div class="form-group"><label>知识点 & 易错点</label><textarea id="editAnalysis" oninput="autoResize(this)" style="min-height:60px"></textarea></div>
+    <div class="form-group"><label>难度 <span id="editDiffLabel">⭐⭐⭐</span></label><input type="range" id="editDifficulty" min="1" max="5" value="3" oninput="document.getElementById('editDiffLabel').textContent='⭐'.repeat(this.value)"></div>
+    <button class="btn btn-save" onclick="saveEdit()">💾 保存</button>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none">
+
+<!-- CHAT PANEL -->
+<div class="chat-panel" id="chatPanel">
+  <div class="chat-head"><h2>AI 学习助手</h2><button onclick="toggleChat()">✕</button></div>
+  <div class="chat-quick">
+    <button onclick="quickAsk('总结一下考点')">总结考点</button>
+    <button onclick="quickAsk('分析错因')">分析错因</button>
+    <button onclick="quickAsk('搜索相关学习资料')">搜索资料</button>
+  </div>
+  <div class="chat-body" id="chatBody"></div>
+  <div class="chat-foot">
+    <input id="chatInput" placeholder="问我题目相关的问题……" onkeydown="if(event.key==='Enter')sendChat()">
+    <button onclick="sendChat()">></button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- ============ AI BATCH MODAL ============ -->
+<div class="modal" id="aiModal">
+  <div class="modal-head">
+    <button onclick="document.getElementById('aiModal').classList.remove('show')">← 返回</button>
+    <h2>AI 批量分析</h2>
+  </div>
+  <div class="step active" style="margin:12px">
+    <div class="ai-progress" id="aiProgress">
+      <div class="spinner"></div>
+      <div class="msg" id="aiMsg">正在发送 0 道题给 AI……</div>
+      <div class="sub">OCR 文字 → LLM → 科目/题型/答案/解析/难度</div>
+    </div>
+    <div id="aiDone" style="display:none">
+      <div style="text-align:center;font-size:40px;margin:16px 0">✅</div>
+      <div class="msg" style="text-align:center;color:#27ae60;font-size:16px" id="aiDoneMsg"></div>
+      <button class="btn btn-save" style="margin-top:16px" onclick="document.getElementById('aiModal').classList.remove('show');refreshList()">返回查看</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============ API 配置 ============
+var API_BASE = location.origin;  // 自动取当前页面域名+端口
+
+// ============ DEMO DATA (仅作 fallback) ============
+var demoImages = [
+  'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect fill="#f8f9fa" width="300" height="200"/><text x="150" y="90" text-anchor="middle" font-size="20" fill="#333">数学题</text><text x="150" y="120" text-anchor="middle" font-size="12" fill="#666">已知 f(x)=x²+2x-3</text><text x="150" y="145" text-anchor="middle" font-size="12" fill="#666">求对称轴和最值</text></svg>'),
+  'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect fill="#fff3cd" width="300" height="200"/><text x="150" y="90" text-anchor="middle" font-size="20" fill="#333">物理题</text><text x="150" y="120" text-anchor="middle" font-size="12" fill="#666">小球从 h=10m 自由落下</text><text x="150" y="145" text-anchor="middle" font-size="12" fill="#666">g=10m/s² 求落地速度</text></svg>'),
+  'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect fill="#d4edda" width="300" height="200"/><text x="150" y="90" text-anchor="middle" font-size="20" fill="#333">英语题</text><text x="150" y="120" text-anchor="middle" font-size="12" fill="#666">The Internet ___ our lives.</text><text x="150" y="145" text-anchor="middle" font-size="12" fill="#666">Reading Comprehension</text></svg>'),
+];
+var demoOcr = [
+  '己知函数 f(x)=x2+2x-3 求对称轮和顶点坐际 以及 在区间 [-3，1] 上的最值',
+  '小求从 h=10m 处自由落下 求 落地时的速度 和 下落的遍时间 g取 10m/s2',
+  'The Internet ___ our 1ives greatly. A.changed B.has changed C.change D.changing',
+];
+var demoTitles = ['数学题', '物理题', '英语题'];
+var demoAnalysis = [
+  {subject:'数学',type:'计算题',answer:'对称轴 x=-1，顶点(-1,-4)；最小值 f(-1)=-4，最大值 f(1)=0',explanation:'1. 配方: f(x)=(x+1)²-4\n2. 对称轴 x=-1, 顶点(-1,-4)\n3. f(-3)=0, f(1)=0\n4. 最小值-4, 最大值0',difficulty:3},
+  {subject:'物理',type:'计算题',answer:'v=10√2≈14.14m/s, t=√2≈1.414s',explanation:'1. v²=2gh=200, v=10√2≈14.14m/s\n2. h=½gt², t=√(2h/g)=√2≈1.414s',difficulty:2},
+  {subject:'英语',type:'选择题',answer:'B',explanation:'考查现在完成时。Internet 单数，用 has changed。\nA: 一般过去时  C: 原形  D: 现在分词',difficulty:2},
+];
+var demoIndex = 0;
+var lastSubject = '', lastType = '';
+
+// ============ STATE ============
+var collected = [];
+var aiConfigured = false;
+var editIndex = -1;
+var currentThumbURI = '';
+var cropBox = {x:5,y:5,w:80,h:60};
+var cropImgW = 0, cropImgH = 0;
+
+// ============ MAIN ============
+function checkAiStatus(){
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', API_BASE + '/ai-status', true);
+  xhr.timeout = 5000;
+  xhr.onload = function(){
+    if(xhr.status === 200){
+      var r = JSON.parse(xhr.responseText);
+      aiConfigured = r.configured;
+      refreshList();
+    }
+  };
+  xhr.onerror = function(){ aiConfigured = false; refreshList(); };
+  xhr.send();
+}
+
+function refreshList(){
+  var list = document.getElementById('questionList');
+  var badge = document.getElementById('badge');
+  var bar = document.getElementById('bottomBar');
+  var fab = document.getElementById('fabBtn');
+  var aiBadge = document.getElementById('aiBadge');
+
+  var analyzed = collected.filter(function(q){ return q.analyzed; }).length;
+  var pending = collected.length - analyzed;
+
+  badge.textContent = collected.length + ' 题';
+  fab.textContent = collected.length ? '+ 继续拍照' : '+ 拍照添加';
+  if(!aiConfigured){
+    aiBadge.style.display = 'inline'; aiBadge.textContent = 'AI 未配置'; aiBadge.style.background = '#e74c3c';
+  } else if(pending > 0 && analyzed > 0){
+    aiBadge.style.display = 'inline'; aiBadge.textContent = pending + ' 待分析'; aiBadge.style.background = '#27ae60';
+  } else if(pending === 0 && collected.length > 0){
+    aiBadge.style.display = 'inline'; aiBadge.textContent = 'AI 完成'; aiBadge.style.background = '#27ae60';
+  } else {
+    aiBadge.style.display = 'none';
+  }
+
+  if(collected.length === 0){
+    list.innerHTML = '<div class="list-empty"><div class="icon">📋</div><div>还没有题目</div><div style="margin-top:4px">拍照后自动 OCR，攒多题一起 AI 分析</div></div>';
+    bar.classList.remove('show');
+    document.getElementById('chatFab').classList.add('hidden');
+  } else {
+    document.getElementById('chatFab').classList.toggle('hidden', !aiConfigured);
+    bar.classList.add('show');
+    document.getElementById('aiBatchBtn').disabled = pending === 0 || !aiConfigured;
+    document.getElementById('submitAllBtn').disabled = pending > 0;
+    document.getElementById('aiBatchBtn').textContent = aiConfigured ? '🤖 AI 批量分析' : '🤖 AI 未配置';
+    document.getElementById('submitAllBtn').textContent = pending > 0 ? '📤 提交 (' + analyzed + ')' : '📤 提交全部 (' + collected.length + ')';
+
+    list.innerHTML = collected.map(function(q,i){
+      var badgeCls = q.analyzed ? 'badge-done' : 'badge-pending';
+      var badgeTxt = q.analyzed ? 'AI 已分析' : '待分析';
+      var preview = q.ocrText || '(OCR 待识别)';
+      var extra = '';
+      if(q.analyzed){
+        extra = '<div class="extra"><div style="color:#27ae60;margin-top:2px">答案: ' + (q.answer||'') + '</div><div style="color:#333399;margin-top:2px">解析: ' + (q.explanation||'').substring(0,80) + '</div><div style="color:#8e44ad;margin-top:2px;font-size:11px">' + (q.analysis||'') + '</div></div>';
+      }
+      return '<div class="qcard" data-index="'+i+'" onclick="toggleCard(this)">' +
+        '<img class="thumb" src="' + q.thumb + '">' +
+        '<div class="info">' +
+          '<div class="row1">' +
+            '<span class="meta">' + (q.subject||'?') + ' · ' + (q.type||'?') + '</span>' +
+            '<span class="badge-sm ' + badgeCls + '">' + badgeTxt + '</span>' +
+          '</div>' +
+          '<div class="content">' + preview.replace(/\n/g,'<br>') + '</div>' +
+          extra +
+        '</div>' +
+        '<button class="del" onclick="event.stopPropagation();removeQuestion('+i+')">✕</button>' +
+      '</div>';
+    }).join('');
+  }
+}
+
+function toggleCard(el){
+  var i = parseInt(el.getAttribute('data-index'));
+  if(collected[i] && collected[i].analyzed){
+    openEdit(i);  // AI 分析过的点进去编辑
+  } else {
+    el.classList.toggle('expanded');  // 未分析的展开看 OCR 文字
+  }
+}
+function removeQuestion(i){ collected.splice(i,1); refreshList(); }
+function clearAll(){
+  if(confirm('确定清空全部题目？')){ collected=[]; refreshList(); }
+}
+
+// ============ MODAL OPEN/CLOSE ============
+function openModal(){
+  document.getElementById('modal').classList.add('show');
+  hideAllSteps(); document.getElementById('step1').classList.add('active');
+  document.getElementById('cropSkipBtn').style.display = 'none';
+  currentThumbURI = '';
+}
+
+function closeModal(){
+  document.getElementById('modal').classList.remove('show');
+  refreshList();
+}
+
+function hideAllSteps(){
+  ['step1','step2','step3'].forEach(function(id){
+    document.getElementById(id).classList.remove('active');
+  });
+}
+
+// ============ STEP 1: Pick Image ============
+// 绑定真实文件选择事件
+document.getElementById('fileInput').addEventListener('change', function(e){
+  var f = e.target.files[0]; if(!f) return;
+  var reader = new FileReader();
+  reader.onload = function(ev){ showCrop(ev.target.result); };
+  reader.readAsDataURL(f);
+});
+
+function simulatePickImage(){
+  // 触发真实相机/相册
+  document.getElementById('fileInput').click();
+}
+
+function showCrop(dataURI){
+  currentThumbURI = dataURI;
+  hideAllSteps(); document.getElementById('step2').classList.add('active');
+  document.getElementById('cropSkipBtn').style.display = 'inline';
+  document.getElementById('modalTitle').textContent = '裁剪图片';
+  var img = document.getElementById('cropImg');
+  img.src = dataURI;
+  img.onload = function(){ cropImgW = img.naturalWidth; cropImgH = img.naturalHeight; cropBox = {x:5,y:5,w:80,h:55}; drawCropBox(); };
+}
+
+// ============ STEP 2: Crop ============
+function drawCropBox(){
+  var el = document.getElementById('cropBox');
+  el.style.left = cropBox.x+'%'; el.style.top = cropBox.y+'%';
+  el.style.width = cropBox.w+'%'; el.style.height = cropBox.h+'%';
+}
+function clampBox(){
+  if(cropBox.x+cropBox.w>95) cropBox.x=95-cropBox.w;
+  if(cropBox.y+cropBox.h>95) cropBox.y=95-cropBox.h;
+  cropBox.x=Math.max(0,cropBox.x); cropBox.y=Math.max(0,cropBox.y);
+  cropBox.w=Math.max(15,Math.min(95-cropBox.x,cropBox.w));
+  cropBox.h=Math.max(15,Math.min(95-cropBox.y,cropBox.h));
+  drawCropBox();
+}
+var dragState=null;
+document.getElementById('cropBox').addEventListener('touchstart',function(e){
+  if(e.targetTouches.length!==1)return;
+  var t=e.targetTouches[0];
+  dragState={sx:t.clientX,sy:t.clientY,bx:cropBox.x,by:cropBox.y,bw:cropBox.w,bh:cropBox.h,handle:e.target.classList.contains('crop-handle')};
+  e.preventDefault();
+});
+document.addEventListener('touchmove',function(e){
+  if(!dragState)return; var t=e.targetTouches[0];
+  var c=document.getElementById('cropContainer');
+  var dx=(t.clientX-dragState.sx)/c.clientWidth*100;
+  var dy=(t.clientY-dragState.sy)/c.clientHeight*100;
+  if(dragState.handle){cropBox.w=dragState.bw+dx;cropBox.h=dragState.bh+dy;}
+  else{cropBox.x=dragState.bx+dx;cropBox.y=dragState.by+dy;}
+  clampBox();
+},{passive:false});
+document.addEventListener('touchend',function(){dragState=null;});
+
+function confirmCrop(){
+  var img=document.getElementById('cropImg'),c=document.getElementById('cropContainer');
+  var sx=cropBox.x/100*img.clientWidth*(cropImgW/img.clientWidth);
+  var sy=cropBox.y/100*img.clientHeight*(cropImgH/img.clientHeight);
+  var sw=cropBox.w/100*img.clientWidth*(cropImgW/img.clientWidth);
+  var sh=cropBox.h/100*img.clientHeight*(cropImgH/img.clientHeight);
+  var canvas=document.createElement('canvas');canvas.width=sw;canvas.height=sh;
+  canvas.getContext('2d').drawImage(img,sx,sy,sw,sh,0,0,sw,sh);
+  currentThumbURI=canvas.toDataURL('image/jpeg',0.8);
+  doOCRStep();
+}
+function skipCrop(){ doOCRStep(); }
+
+// ============ STEP 3: OCR + Save ============
+function doOCRStep(){
+  hideAllSteps(); document.getElementById('step3').classList.add('active');
+  document.getElementById('cropSkipBtn').style.display='none';
+  document.getElementById('modalTitle').textContent='OCR 识别中';
+
+  var msg=document.querySelector('#step3 .msg');
+  msg.textContent='⏳ OCR 识别中……';
+
+  // 将裁剪后的图片 dataURI 转为 Blob 上传
+  var blob = dataURItoBlob(currentThumbURI);
+  var fd = new FormData(); fd.append('file', blob, 'photo.jpg');
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', API_BASE + '/recognize', true);
+  xhr.onload = function(){
+    if(xhr.status === 200){
+      var r = JSON.parse(xhr.responseText);
+      if(r.success){
+        collected.push({
+          thumb: currentThumbURI,
+          ocrText: r.text||'',
+          imagePath: r.image_path||'',
+          analyzed: false,
+          subject:'', type:'', content:r.text||'', answer:'', explanation:'', analysis:'', difficulty:3
+        });
+        msg.textContent='✅ 识别成功 ('+(r.text||'').length+'字)';
+        document.querySelector('#step3 .hint').textContent=(r.text||'').substring(0,60)+'...';
+        showToast('✅ 已收录！共 '+collected.length+' 题','ok');
+        setTimeout(closeModal, 600);
+      } else {
+        msg.textContent='⚠️ '+(r.message||'未识别到文字');
+        // 图片仍收录，用户可手动填
+        collected.push({
+          thumb: currentThumbURI,
+          ocrText:'',
+          imagePath: r.image_path||'',
+          analyzed: false,
+          subject:'', type:'', content:'', answer:'', explanation:'', difficulty:3
+        });
+        setTimeout(closeModal, 600);
+      }
+    } else {
+      msg.textContent='❌ OCR 失败';
+      setTimeout(closeModal, 1000);
+    }
+  };
+  xhr.onerror = function(){ msg.textContent='❌ 网络错误'; };
+  xhr.send(fd);
+}
+
+function dataURItoBlob(dataURI){
+  var m = dataURI.match(/^data:(.+);base64,(.+)$/);
+  if(!m) return null;
+  var bytes = atob(m[2]), arr = new Uint8Array(bytes.length);
+  for(var i=0;i<bytes.length;i++) arr[i]=bytes.charCodeAt(i);
+  return new Blob([arr], {type: m[1]});
+}
+
+// ============ AI BATCH ============
+function aiBatchAnalyze(){
+  if(!aiConfigured){ showToast('请先在桌面端设置中配置 AI API','err'); return; }
+  var pending = collected.filter(function(q){ return !q.analyzed; });
+  if(pending.length === 0) return;
+  document.getElementById('aiModal').classList.add('show');
+  document.getElementById('aiProgress').style.display='block';
+  document.getElementById('aiDone').style.display='none';
+  document.getElementById('aiMsg').textContent='正在发送 '+pending.length+' 道题给 AI……';
+
+  var payload = {
+    questions: pending.map(function(q, i){
+      return { index: i+1, ocr_text: q.ocrText||q.content, image_path: q.imagePath||'' };
+    })
+  };
+
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', API_BASE + '/batch-analyze', true);
+  xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.timeout = 300000;
+  xhr.onload = function(){
+    document.getElementById('aiProgress').style.display='none';
+    document.getElementById('aiDone').style.display='block';
+    if(xhr.status === 200){
+      var r = JSON.parse(xhr.responseText);
+      var ok=0, fail=0;
+      for(var i=0; i<(r.results||[]).length; i++){
+        var rr = r.results[i];
+        var q = pending[i]; if(!q) continue;
+        if(rr.data){
+          q.subject = rr.data.subject||'';
+          q.type = rr.data.type||'';
+          q.content = rr.data.content||q.ocrText||'';
+          q.answer = rr.data.answer||'';
+          q.explanation = rr.data.explanation||'';
+          q.analysis = rr.data.analysis||'';
+          q.difficulty = rr.data.difficulty||3;
+          q.warnings = rr.issues&&rr.issues.length ? rr.issues : null;
+          q.analyzed = rr.valid;  // 有 warnings 也算已分析，但保留警告供用户核对
+          if(rr.valid) ok++; else fail++;
+        } else {
+          q.analyzed = false;
+          q.warnings = rr.issues||['AI 解析失败'];
+          fail++;
+        }
+      }
+      document.getElementById('aiDoneMsg').textContent =
+        pending.length+' 题：✅ '+ok+' 题分析完成'+(fail>0?'，⚠️ '+fail+' 题需手动填写':'');
+      showToast((r.complete?'✅ ':'⚠️ ')+'AI 分析完成\n请逐条核对内容', r.complete?'ok':'info');
+    } else {
+      var errMsg = 'AI 调用失败';
+      try { var r = JSON.parse(xhr.responseText); errMsg = r.message || errMsg; } catch(e){}
+      document.getElementById('aiDoneMsg').textContent = errMsg;
+      showToast('❌ ' + errMsg,'err');
+    }
+    refreshList();
+  };
+  xhr.onerror = function(){
+    document.getElementById('aiProgress').style.display='none';
+    document.getElementById('aiDone').style.display='block';
+    document.getElementById('aiDoneMsg').textContent = '网络错误';
+    showToast('❌ 网络错误','err');
+  };
+  xhr.send(JSON.stringify(payload));
+}
+
+// ============ SUBMIT ALL (only analyzed) ============
+function submitAll(){
+  var ready=collected.filter(function(q){return q.analyzed;});
+  if(ready.length===0){showToast('没有待提交的题目','err');return;}
+  showToast('📤 正在提交 '+ready.length+' 道题到电脑审批……','ok');
+
+  var payload = {
+    questions: ready.map(function(q){
+      return {
+        image_path: q.imagePath||'',
+        subject: q.subject,
+        question_type: q.type,
+        content: q.content,
+        answer: q.answer,
+        explanation: q.explanation,
+        analysis: q.analysis||'',
+        difficulty: q.difficulty||3
+      };
+    })
+  };
+
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', API_BASE + '/submit', true);
+  xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.onload = function(){
+    if(xhr.status === 200){
+      var r = JSON.parse(xhr.responseText);
+      collected = collected.filter(function(q){ return !q.analyzed; });
+      showToast('✅ 提交成功！'+r.submitted_count+' 题待审批','ok');
+      refreshList();
+    } else {
+      showToast('提交失败','err');
+    }
+  };
+  xhr.onerror = function(){ showToast('网络错误','err'); };
+  xhr.send(JSON.stringify(payload));
+}
+
+// ============ EDIT MODAL ============
+function openEdit(i){
+  editIndex = i; var q = collected[i];
+  document.getElementById('editThumb').src = q.thumb;
+  document.getElementById('editSubject').value = q.subject || '';
+  document.getElementById('editType').value = q.type || '';
+  document.getElementById('editContent').value = q.content || '';
+  document.getElementById('editAnswer').value = q.answer || '';
+  document.getElementById('editExplanation').value = q.explanation || '';
+  document.getElementById('editAnalysis').value = q.analysis || '';
+  document.getElementById('editDifficulty').value = q.difficulty || 3;
+  document.getElementById('editDiffLabel').textContent = '⭐'.repeat(q.difficulty||3);
+  document.getElementById('editModal').classList.add('show');
+  setTimeout(function(){
+    ['editContent','editAnswer','editExplanation','editAnalysis'].forEach(function(id){autoResize(document.getElementById(id));});
+  },100);
+}
+function closeEdit(){document.getElementById('editModal').classList.remove('show');editIndex=-1;}
+function saveEdit(){
+  if(editIndex<0)return;var q=collected[editIndex];
+  q.subject=document.getElementById('editSubject').value;
+  q.type=document.getElementById('editType').value;
+  q.content=document.getElementById('editContent').value;
+  q.answer=document.getElementById('editAnswer').value;
+  q.explanation=document.getElementById('editExplanation').value;
+  q.analysis=document.getElementById('editAnalysis').value;
+  q.difficulty=parseInt(document.getElementById('editDifficulty').value);
+  showToast('已保存','ok');closeEdit();refreshList();
+}
+function deleteCurrent(){
+  if(editIndex<0)return;
+  if(confirm('确定删除此题？')){collected.splice(editIndex,1);closeEdit();refreshList();}
+}
+function autoResize(el){el.style.height='auto';el.style.height=Math.max(100,el.scrollHeight)+'px';}
+
+// ============ CHAT ============
+var chatVisible = false;
+function toggleChat(){
+  chatVisible=!chatVisible;
+  document.getElementById('chatPanel').classList.toggle('open',chatVisible);
+  if(chatVisible && document.getElementById('chatBody').children.length===0){
+    showWelcome();
+  }
+}
+function showWelcome(){
+  var body=document.getElementById('chatBody');
+  body.innerHTML='<div style="text-align:center;color:#999;padding:20px;font-size:13px">🤖 AI 学习助手<br>可以问我题目相关的问题<br>我可以联网搜索辅助解答</div>';
+}
+// 对话历史（内存）
+var chatHistory = [];
+
+function sendChat(){
+  if(!aiConfigured){ showToast('请先在桌面端设置中配置 AI API','err'); return; }
+  var inp=document.getElementById('chatInput');
+  var txt=inp.value.trim(); if(!txt)return;
+  addChatMsg('user',txt); inp.value='';
+  chatHistory.push({role:'user', content:txt});
+
+  // Show typing
+  var body=document.getElementById('chatBody');
+  var typing=document.createElement('div');
+  typing.className='chat-msg ai'; typing.id='chatTyping';
+  typing.innerHTML='<div class="bubble"><div class="chat-typing"><span></span><span></span><span></span></div></div>';
+  body.appendChild(typing); body.scrollTop=body.scrollHeight;
+
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', API_BASE + '/chat', true);
+  xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.timeout = 120000;
+  xhr.onload = function(){
+    document.getElementById('chatTyping') && document.getElementById('chatTyping').remove();
+    if(xhr.status === 200){
+      var r = JSON.parse(xhr.responseText);
+      var reply = r.reply||'AI 未回复';
+      addChatMsg('ai', reply);
+      chatHistory.push({role:'assistant', content:reply});
+    } else {
+      var errMsg = 'AI 调用失败';
+      try { var r = JSON.parse(xhr.responseText); errMsg = r.message || errMsg; } catch(e){}
+      addChatMsg('ai', '❌ ' + errMsg);
+    }
+  };
+  xhr.onerror = function(){
+    document.getElementById('chatTyping') && document.getElementById('chatTyping').remove();
+    addChatMsg('ai', '❌ 网络错误');
+  };
+  xhr.send(JSON.stringify({messages: chatHistory.slice(-10)}));  // 最近 10 轮
+}
+
+function addChatMsg(role,text){
+  var body=document.getElementById('chatBody');
+  var div=document.createElement('div');
+  div.className='chat-msg '+role;
+  text=text.replace(/#(\d+)/g,'<span class="ref" onclick="openEdit($1-1)">#题$1</span>');
+  text=text.replace(/\n/g,'<br>');
+  div.innerHTML='<div class="bubble">'+text+'</div>';
+  body.appendChild(div);
+  body.scrollTop=body.scrollHeight;
+}
+
+function quickAsk(q){
+  document.getElementById('chatInput').value=q;
+  sendChat();
+}
+
+// ============ TOAST ============
+function showToast(msg,type){
+  var t=document.getElementById('toast');
+  t.textContent=msg;t.className='toast '+(type||'ok');t.style.display='block';
+  setTimeout(function(){t.style.display='none';},3000);
+}
+
+checkAiStatus();
+</script>
+</body>
+</html>

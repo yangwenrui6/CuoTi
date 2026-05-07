@@ -188,15 +188,10 @@ class MainWindowController:
         dialog.exec()
         self.refresh_current_view()
 
-    def show_api_settings(self, parent=None):
-        """
-        显示 API 设置对话框
-
-        Args:
-            parent: 父窗口
-        """
-        logger.info("显示 API 设置对话框")
-        dialog = self.dialog_factory.create_api_settings_dialog(parent)
+    def show_settings(self, parent=None):
+        """显示设置对话框"""
+        logger.info("显示设置对话框")
+        dialog = self.dialog_factory.create_settings_dialog(parent)
         dialog.exec()
     
     def delete_question(self, question_id: int) -> Tuple[bool, str]:

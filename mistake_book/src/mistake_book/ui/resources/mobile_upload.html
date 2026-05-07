@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>错题本 - 添加</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;min-height:100vh;padding:12px}
+h2{text-align:center;color:#2c3e50;padding:12px 0 4px;font-size:20px}
+.step-label{font-size:11px;color:#95a5a6;text-align:center;margin-bottom:10px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.upload-zone{border:2px dashed #bdc3c7;border-radius:10px;padding:22px;text-align:center;cursor:pointer}
+.upload-zone:active{border-color:#3498db;background:#ebf5fb}
+.upload-zone .icon{font-size:36px}
+.upload-zone .txt{font-size:14px;color:#2c3e50;margin-top:4px}
+.upload-zone .sub{font-size:11px;color:#95a5a6}
+.preview-img{width:100%;max-height:180px;object-fit:contain;border-radius:8px;margin-top:8px;display:none}
+.recog-row{display:flex;gap:8px;margin-top:10px}
+.recog-btn{flex:1;padding:10px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;text-align:center}
+.recog-btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-ocr{background:#3498db;color:#fff}
+.btn-ocr:active{background:#2980b9}
+.recog-status{font-size:12px;color:#7f8c8d;text-align:center;margin-top:6px}
+.recog-status.ok{color:#27ae60}
+.form-group{margin-bottom:8px}
+.form-group label{display:block;font-size:12px;color:#2c3e50;font-weight:500;margin-bottom:3px}
+.form-group input,.form-group select,.form-group textarea{width:100%;padding:8px;border:1px solid #dcdfe6;border-radius:6px;font-size:14px;background:#fff}
+.form-group textarea{min-height:60px;resize:vertical}
+.form-row{display:flex;gap:6px}
+.form-row .form-group{flex:1}
+.btn{display:block;width:100%;padding:13px;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer}
+.btn-success{background:#27ae60;color:#fff}
+.btn-success:active{background:#219a52}
+.btn-success:disabled{background:#bdc3c7;cursor:not-allowed}
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);padding:12px 24px;border-radius:8px;font-size:14px;color:#fff;z-index:999;display:none}
+.toast.ok{background:#27ae60}
+.toast.err{background:#e74c3c}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<h2>错题本</h2>
+<div class="step-label">拍照 → OCR 识别 → 填写信息 → 提交审批</div>
+
+<div class="card">
+  <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
+    <div class="icon">📷</div>
+    <div class="txt">点击拍照或选择图片</div>
+    <div class="sub">支持 JPG/PNG，自动 OCR 识别</div>
+  </div>
+  <img id="previewImg" class="preview-img">
+  <div class="recog-row" id="recogRow" style="display:none">
+    <button class="recog-btn btn-ocr" id="ocrBtn" onclick="doOCR()">🔍 OCR 识别</button>
+  </div>
+  <div class="recog-status" id="recogStatus"></div>
+</div>
+
+<div class="card">
+  <div class="form-row">
+    <div class="form-group"><label>科目</label>
+      <select id="subject"><option value="">请选择</option><option value="数学">数学</option><option value="语文">语文</option><option value="英语">英语</option><option value="物理">物理</option><option value="化学">化学</option><option value="生物">生物</option><option value="历史">历史</option><option value="地理">地理</option><option value="政治">政治</option><option value="其他">其他</option></select>
+    </div>
+    <div class="form-group"><label>题型</label>
+      <select id="questionType"><option value="">请选择</option><option value="选择题">选择题</option><option value="填空题">填空题</option><option value="简答题">简答题</option><option value="计算题">计算题</option><option value="判断题">判断题</option><option value="其他">其他</option></select>
+    </div>
+  </div>
+  <div class="form-group"><label>题目内容 (OCR 自动识别)</label><textarea id="content" placeholder="拍照后自动填充..."></textarea></div>
+  <div class="form-group"><label>正确答案</label><textarea id="answer" placeholder="填写正确答案"></textarea></div>
+  <div class="form-group"><label>解析 / 笔记</label><textarea id="explanation" placeholder="解题思路或笔记(选填)"></textarea></div>
+  <div class="form-group"><label>难度: <span id="diffLabel">3</span></label>
+    <input type="range" id="difficulty" min="1" max="5" value="3" oninput="document.getElementById('diffLabel').textContent=this.value">
+  </div>
+  <button class="btn btn-success" id="submitBtn" disabled onclick="submitQuestion()">📤 提交到电脑审批</button>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" capture="environment">
+<div class="toast" id="toast"></div>
+
+<script>
+var currentImagePath='', currentFile=null, ocrDone=false;
+
+document.getElementById('fileInput').addEventListener('change',function(e){
+  var f=e.target.files[0]; if(!f)return;
+  currentFile=f; ocrDone=false;
+  showPreview(f);
+  doOCR();
+});
+
+function showPreview(f){
+  var r=new FileReader(); r.onload=function(e){
+    document.getElementById('previewImg').src=e.target.result;
+    document.getElementById('previewImg').style.display='block';
+    document.getElementById('recogRow').style.display='flex';
+  }; r.readAsDataURL(f);
+}
+
+function doOCR(){
+  if(!currentFile)return;
+  document.getElementById('ocrBtn').disabled=true;
+  document.getElementById('ocrBtn').textContent='⏳ 识别中...';
+  document.getElementById('recogStatus').textContent='⏳ OCR 识别中...';
+  document.getElementById('recogStatus').className='recog-status';
+  var fd=new FormData(); fd.append('file',currentFile);
+  var xhr=new XMLHttpRequest();
+  xhr.open('POST','/recognize',true);
+  xhr.onload=function(){
+    document.getElementById('ocrBtn').disabled=false;
+    document.getElementById('ocrBtn').textContent='🔍 OCR 识别';
+    if(xhr.status===200){
+      var r=JSON.parse(xhr.responseText);
+      if(r.success){
+        currentImagePath=r.image_path;
+        document.getElementById('content').value=r.text||'';
+        document.getElementById('recogStatus').textContent='✅ 识别成功 ('+(r.text||'').length+'字)';
+        document.getElementById('recogStatus').className='recog-status ok';
+        ocrDone=true; updateSubmitBtn();
+      }else{
+        currentImagePath=r.image_path||'';
+        document.getElementById('recogStatus').textContent='⚠️ '+(r.message||'未识别到文字');
+        document.getElementById('recogStatus').className='recog-status';
+        ocrDone=true; updateSubmitBtn();
+      }
+    }else{
+      document.getElementById('recogStatus').textContent='❌ 识别失败';
+      document.getElementById('recogStatus').className='recog-status';
+    }
+  };
+  xhr.onerror=function(){
+    document.getElementById('ocrBtn').disabled=false;
+    document.getElementById('ocrBtn').textContent='🔍 OCR 识别';
+    document.getElementById('recogStatus').textContent='❌ 网络错误';
+    document.getElementById('recogStatus').className='recog-status';
+  };
+  xhr.send(fd);
+}
+
+function updateSubmitBtn(){
+  var s=document.getElementById('subject').value;
+  var t=document.getElementById('questionType').value;
+  document.getElementById('submitBtn').disabled=!ocrDone||!currentImagePath||!s||!t;
+}
+document.getElementById('subject').addEventListener('change',updateSubmitBtn);
+document.getElementById('questionType').addEventListener('change',updateSubmitBtn);
+
+function submitQuestion(){
+  var btn=document.getElementById('submitBtn');
+  var data={
+    image_path:currentImagePath,
+    subject:document.getElementById('subject').value,
+    question_type:document.getElementById('questionType').value,
+    content:document.getElementById('content').value,
+    answer:document.getElementById('answer').value,
+    explanation:document.getElementById('explanation').value,
+    difficulty:parseInt(document.getElementById('difficulty').value)
+  };
+  if(!data.subject||!data.question_type){showToast('请选择科目和题型','err');return;}
+  btn.disabled=true; btn.textContent='提交中...';
+  var xhr=new XMLHttpRequest();
+  xhr.open('POST','/submit',true);
+  xhr.setRequestHeader('Content-Type','application/json');
+  xhr.onload=function(){
+    if(xhr.status===200){
+      showToast('✅ 已提交到电脑，等待审批','ok');
+      resetForm();
+    }else{
+      showToast('提交失败','err');
+      btn.disabled=false; btn.textContent='📤 提交到电脑审批';
+    }
+  };
+  xhr.onerror=function(){showToast('网络错误','err');btn.disabled=false;btn.textContent='📤 提交到电脑审批';};
+  xhr.send(JSON.stringify(data));
+}
+
+function resetForm(){
+  document.getElementById('previewImg').style.display='none';
+  document.getElementById('recogRow').style.display='none';
+  document.getElementById('recogStatus').textContent='';
+  document.getElementById('recogStatus').className='recog-status';
+  document.getElementById('subject').value='';
+  document.getElementById('questionType').value='';
+  document.getElementById('content').value='';
+  document.getElementById('answer').value='';
+  document.getElementById('explanation').value='';
+  document.getElementById('difficulty').value=3;
+  document.getElementById('diffLabel').textContent=3;
+  document.getElementById('submitBtn').disabled=true;
+  document.getElementById('submitBtn').textContent='📤 提交到电脑审批';
+  currentImagePath=''; currentFile=null; ocrDone=false;
+}
+
+function showToast(msg,type){
+  var t=document.getElementById('toast');
+  t.textContent=msg; t.className='toast '+type; t.style.display='block';
+  setTimeout(function(){t.style.display='none';},3000);
+}
+</script>
+</body>
+</html>

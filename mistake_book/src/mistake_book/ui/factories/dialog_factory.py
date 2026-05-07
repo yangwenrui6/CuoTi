@@ -148,15 +148,12 @@ class DialogFactory:
         from mistake_book.ui.dialogs.mobile_upload import MobileUploadDialog
         return MobileUploadDialog(self.mobile_server, parent)
 
-    def create_api_settings_dialog(self, parent=None):
-        """创建 API 设置对话框"""
-        from mistake_book.ui.dialogs.api_settings import APISettingsDialog
-        dialog = APISettingsDialog(self.settings, parent)
-        dialog.api_saved.connect(self._on_api_saved)
-        return dialog
-
-    def _on_api_saved(self):
-        """API 设置保存后刷新 AI 分析器状态"""
+    def create_settings_dialog(self, parent=None):
+        """创建设置对话框"""
+        from mistake_book.ui.dialogs.settings_dialog import SettingsDialog
+        from mistake_book.config.paths import get_app_paths
+        ocr_engine = self.question_service.ocr_engine if self.question_service else None
+        return SettingsDialog(self.settings, ocr_engine, get_app_paths().config_file, parent)
 
     def _on_continue_review(self, parent=None):
         """

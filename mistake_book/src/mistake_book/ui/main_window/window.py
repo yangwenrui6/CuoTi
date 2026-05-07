@@ -111,6 +111,13 @@ class MainWindow(QMainWindow):
         upload_action.triggered.connect(self._on_mobile_upload_clicked)
         toolbar.addAction(upload_action)
 
+        toolbar.addSeparator()
+
+        # 设置
+        settings_action = QAction("⚙️ 设置", self)
+        settings_action.triggered.connect(self._on_settings_clicked)
+        toolbar.addAction(settings_action)
+
         # 刷新
         refresh_action = QAction("🔄 刷新", self)
         refresh_action.setShortcut(QKeySequence("F5"))
@@ -195,11 +202,11 @@ class MainWindow(QMainWindow):
         logger.info("点击手机上传按钮")
         self.controller.show_mobile_upload(self)
 
-    def _on_api_settings_clicked(self):
-        """API 设置按钮点击"""
-        logger.info("点击 API 设置按钮")
-        self.controller.show_api_settings(self)
-    
+    def _on_settings_clicked(self):
+        """设置按钮点击"""
+        logger.info("点击设置按钮")
+        self.controller.show_settings(self)
+
     def _on_refresh_clicked(self):
         """刷新按钮点击"""
         logger.info("点击刷新按钮")

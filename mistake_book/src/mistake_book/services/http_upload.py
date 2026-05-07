@@ -11,207 +11,12 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from datetime import datetime
 from typing import Optional
 
+from mistake_book.services.ai_analyzer import call_llm_api
+
 logger = logging.getLogger(__name__)
 
-MOBILE_PAGE_HTML = r"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
-<title>错题本 - 添加</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;min-height:100vh;padding:12px}
-h2{text-align:center;color:#2c3e50;padding:12px 0 4px;font-size:20px}
-.step-label{font-size:11px;color:#95a5a6;text-align:center;margin-bottom:10px}
-.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.upload-zone{border:2px dashed #bdc3c7;border-radius:10px;padding:22px;text-align:center;cursor:pointer}
-.upload-zone:active{border-color:#3498db;background:#ebf5fb}
-.upload-zone .icon{font-size:36px}
-.upload-zone .txt{font-size:14px;color:#2c3e50;margin-top:4px}
-.upload-zone .sub{font-size:11px;color:#95a5a6}
-.preview-img{width:100%;max-height:180px;object-fit:contain;border-radius:8px;margin-top:8px;display:none}
-.recog-row{display:flex;gap:8px;margin-top:10px}
-.recog-btn{flex:1;padding:10px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;text-align:center}
-.recog-btn:disabled{opacity:.5;cursor:not-allowed}
-.btn-ocr{background:#3498db;color:#fff}
-.btn-ocr:active{background:#2980b9}
-.recog-status{font-size:12px;color:#7f8c8d;text-align:center;margin-top:6px}
-.recog-status.ok{color:#27ae60}
-.form-group{margin-bottom:8px}
-.form-group label{display:block;font-size:12px;color:#2c3e50;font-weight:500;margin-bottom:3px}
-.form-group input,.form-group select,.form-group textarea{width:100%;padding:8px;border:1px solid #dcdfe6;border-radius:6px;font-size:14px;background:#fff}
-.form-group textarea{min-height:60px;resize:vertical}
-.form-row{display:flex;gap:6px}
-.form-row .form-group{flex:1}
-.btn{display:block;width:100%;padding:13px;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer}
-.btn-success{background:#27ae60;color:#fff}
-.btn-success:active{background:#219a52}
-.btn-success:disabled{background:#bdc3c7;cursor:not-allowed}
-.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);padding:12px 24px;border-radius:8px;font-size:14px;color:#fff;z-index:999;display:none}
-.toast.ok{background:#27ae60}
-.toast.err{background:#e74c3c}
-input[type=file]{display:none}
-</style>
-</head>
-<body>
-<h2>错题本</h2>
-<div class="step-label">拍照 → OCR 识别 → 填写信息 → 提交审批</div>
-
-<div class="card">
-  <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
-    <div class="icon">📷</div>
-    <div class="txt">点击拍照或选择图片</div>
-    <div class="sub">支持 JPG/PNG，自动 OCR 识别</div>
-  </div>
-  <img id="previewImg" class="preview-img">
-  <div class="recog-row" id="recogRow" style="display:none">
-    <button class="recog-btn btn-ocr" id="ocrBtn" onclick="doOCR()">🔍 OCR 识别</button>
-  </div>
-  <div class="recog-status" id="recogStatus"></div>
-</div>
-
-<div class="card">
-  <div class="form-row">
-    <div class="form-group"><label>科目</label>
-      <select id="subject"><option value="">请选择</option><option value="数学">数学</option><option value="语文">语文</option><option value="英语">英语</option><option value="物理">物理</option><option value="化学">化学</option><option value="生物">生物</option><option value="历史">历史</option><option value="地理">地理</option><option value="政治">政治</option><option value="其他">其他</option></select>
-    </div>
-    <div class="form-group"><label>题型</label>
-      <select id="questionType"><option value="">请选择</option><option value="选择题">选择题</option><option value="填空题">填空题</option><option value="简答题">简答题</option><option value="计算题">计算题</option><option value="判断题">判断题</option><option value="其他">其他</option></select>
-    </div>
-  </div>
-  <div class="form-group"><label>题目内容 (OCR 自动识别)</label><textarea id="content" placeholder="拍照后自动填充..."></textarea></div>
-  <div class="form-group"><label>正确答案</label><textarea id="answer" placeholder="填写正确答案"></textarea></div>
-  <div class="form-group"><label>解析 / 笔记</label><textarea id="explanation" placeholder="解题思路或笔记(选填)"></textarea></div>
-  <div class="form-group"><label>难度: <span id="diffLabel">3</span></label>
-    <input type="range" id="difficulty" min="1" max="5" value="3" oninput="document.getElementById('diffLabel').textContent=this.value">
-  </div>
-  <button class="btn btn-success" id="submitBtn" disabled onclick="submitQuestion()">📤 提交到电脑审批</button>
-</div>
-
-<input type="file" id="fileInput" accept="image/*" capture="environment">
-<div class="toast" id="toast"></div>
-
-<script>
-var currentImagePath='', currentFile=null, ocrDone=false;
-
-document.getElementById('fileInput').addEventListener('change',function(e){
-  var f=e.target.files[0]; if(!f)return;
-  currentFile=f; ocrDone=false;
-  showPreview(f);
-  doOCR();
-});
-
-function showPreview(f){
-  var r=new FileReader(); r.onload=function(e){
-    document.getElementById('previewImg').src=e.target.result;
-    document.getElementById('previewImg').style.display='block';
-    document.getElementById('recogRow').style.display='flex';
-  }; r.readAsDataURL(f);
-}
-
-function doOCR(){
-  if(!currentFile)return;
-  document.getElementById('ocrBtn').disabled=true;
-  document.getElementById('ocrBtn').textContent='⏳ 识别中...';
-  document.getElementById('recogStatus').textContent='⏳ OCR 识别中...';
-  document.getElementById('recogStatus').className='recog-status';
-  var fd=new FormData(); fd.append('file',currentFile);
-  var xhr=new XMLHttpRequest();
-  xhr.open('POST','/recognize',true);
-  xhr.onload=function(){
-    document.getElementById('ocrBtn').disabled=false;
-    document.getElementById('ocrBtn').textContent='🔍 OCR 识别';
-    if(xhr.status===200){
-      var r=JSON.parse(xhr.responseText);
-      if(r.success){
-        currentImagePath=r.image_path;
-        document.getElementById('content').value=r.text||'';
-        document.getElementById('recogStatus').textContent='✅ 识别成功 ('+(r.text||'').length+'字)';
-        document.getElementById('recogStatus').className='recog-status ok';
-        ocrDone=true; updateSubmitBtn();
-      }else{
-        currentImagePath=r.image_path||'';
-        document.getElementById('recogStatus').textContent='⚠️ '+(r.message||'未识别到文字');
-        document.getElementById('recogStatus').className='recog-status';
-        ocrDone=true; updateSubmitBtn();
-      }
-    }else{
-      document.getElementById('recogStatus').textContent='❌ 识别失败';
-      document.getElementById('recogStatus').className='recog-status';
-    }
-  };
-  xhr.onerror=function(){
-    document.getElementById('ocrBtn').disabled=false;
-    document.getElementById('ocrBtn').textContent='🔍 OCR 识别';
-    document.getElementById('recogStatus').textContent='❌ 网络错误';
-    document.getElementById('recogStatus').className='recog-status';
-  };
-  xhr.send(fd);
-}
-
-function updateSubmitBtn(){
-  var s=document.getElementById('subject').value;
-  var t=document.getElementById('questionType').value;
-  document.getElementById('submitBtn').disabled=!ocrDone||!currentImagePath||!s||!t;
-}
-document.getElementById('subject').addEventListener('change',updateSubmitBtn);
-document.getElementById('questionType').addEventListener('change',updateSubmitBtn);
-
-function submitQuestion(){
-  var btn=document.getElementById('submitBtn');
-  var data={
-    image_path:currentImagePath,
-    subject:document.getElementById('subject').value,
-    question_type:document.getElementById('questionType').value,
-    content:document.getElementById('content').value,
-    answer:document.getElementById('answer').value,
-    explanation:document.getElementById('explanation').value,
-    difficulty:parseInt(document.getElementById('difficulty').value)
-  };
-  if(!data.subject||!data.question_type){showToast('请选择科目和题型','err');return;}
-  btn.disabled=true; btn.textContent='提交中...';
-  var xhr=new XMLHttpRequest();
-  xhr.open('POST','/submit',true);
-  xhr.setRequestHeader('Content-Type','application/json');
-  xhr.onload=function(){
-    if(xhr.status===200){
-      showToast('✅ 已提交到电脑，等待审批','ok');
-      resetForm();
-    }else{
-      showToast('提交失败','err');
-      btn.disabled=false; btn.textContent='📤 提交到电脑审批';
-    }
-  };
-  xhr.onerror=function(){showToast('网络错误','err');btn.disabled=false;btn.textContent='📤 提交到电脑审批';};
-  xhr.send(JSON.stringify(data));
-}
-
-function resetForm(){
-  document.getElementById('previewImg').style.display='none';
-  document.getElementById('recogRow').style.display='none';
-  document.getElementById('recogStatus').textContent='';
-  document.getElementById('recogStatus').className='recog-status';
-  document.getElementById('subject').value='';
-  document.getElementById('questionType').value='';
-  document.getElementById('content').value='';
-  document.getElementById('answer').value='';
-  document.getElementById('explanation').value='';
-  document.getElementById('difficulty').value=3;
-  document.getElementById('diffLabel').textContent=3;
-  document.getElementById('submitBtn').disabled=true;
-  document.getElementById('submitBtn').textContent='📤 提交到电脑审批';
-  currentImagePath=''; currentFile=null; ocrDone=false;
-}
-
-function showToast(msg,type){
-  var t=document.getElementById('toast');
-  t.textContent=msg; t.className='toast '+type; t.style.display='block';
-  setTimeout(function(){t.style.display='none';},3000);
-}
-</script>
-</body>
-</html>"""
+_HTML_PATH = Path(__file__).parent.parent.parent.parent / "scripts" / "demo_v2.html"
+MOBILE_PAGE_HTML = _HTML_PATH.read_text(encoding="utf-8")
 
 
 def get_local_ip() -> str:
@@ -262,6 +67,22 @@ def _json_response(handler, data: dict, status: int = 200):
     handler.wfile.write(body)
 
 
+BATCH_SYSTEM_PROMPT = (
+    "你是错题分析助手。下面有多道题目，请逐一分析每道题，返回 JSON 数组。\n\n"
+    "每道题提取：\n"
+    "- subject: 科目（数学/语文/英语/物理/化学/生物/历史/地理/政治/其他）\n"
+    "- type: 题型（选择题/填空题/简答题/计算题/判断题/其他）\n"
+    "- content: 题目原文（尽量保留 OCR 原文，只修正明显错别字）\n"
+    "- answer: 正确答案\n"
+    "- explanation: 解题步骤（分步）\n"
+    "- analysis: 知识点和易错点分析（格式: 知识点:xxx\\n易错点:xxx）\n"
+    "- difficulty: 难度 1~5\n\n"
+    "只返回 JSON 数组，不要其他文字。每个元素包含 index 字段与题号对应。"
+)
+
+CHAT_SYSTEM_PROMPT = "你是错题本 AI 学习助手。帮助学生分析错题、总结考点、搜索资料。回答简洁有条理。"
+
+
 class UploadHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
@@ -273,6 +94,8 @@ class UploadHandler(BaseHTTPRequestHandler):
             self._serve_page()
         elif path == "/qr":
             self._serve_qr()
+        elif path == "/ai-status":
+            self._serve_ai_status()
         else:
             self.send_error(404)
 
@@ -285,6 +108,10 @@ class UploadHandler(BaseHTTPRequestHandler):
                 self._handle_recognize()
             elif path == "/submit":
                 self._handle_submit()
+            elif path == "/batch-analyze":
+                self._handle_batch_analyze()
+            elif path == "/chat":
+                self._handle_chat()
             else:
                 self.send_error(404)
         except Exception as e:
@@ -313,6 +140,14 @@ class UploadHandler(BaseHTTPRequestHandler):
             self.wfile.write(qr_data)
         else:
             self.send_error(500, "QR code not available")
+
+    def _serve_ai_status(self):
+        settings = getattr(self.server.parent, "_settings", None)
+        configured = bool(settings and settings.ai_api_key and settings.ai_api_base)
+        _json_response(self, {
+            "configured": configured,
+            "model": settings.ai_model if configured else "",
+        })
 
     def _handle_upload(self):
         content_type = self.headers.get("Content-Type", "")
@@ -370,27 +205,143 @@ class UploadHandler(BaseHTTPRequestHandler):
             body_str = body.decode("utf-8")
             data = json.loads(body_str)
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
-            logger.error(f"解析提交数据失败: {e}, raw: {body[:200]!r}")
             _json_response(self, {"success": False, "message": f"数据解析失败: {e}"}, 400)
             return
-        required = ["image_path", "subject", "question_type"]
-        missing = [k for k in required if not data.get(k)]
-        if missing:
-            _json_response(self, {"success": False, "message": f"缺少必填字段: {', '.join(missing)}"}, 400)
+
+        # 支持批量: {"questions": [{...}, ...]}
+        questions = data.get("questions") if "questions" in data else [data]
+        if not isinstance(questions, list):
+            _json_response(self, {"success": False, "message": "questions 必须是数组"}, 400)
             return
-        data["submitted_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        self.server.parent._pending_queue.put(data)
-        logger.info(f"收到待审批错题: {data.get('subject')} - {data.get('content', '')[:30]}")
-        _json_response(self, {"success": True, "message": "已提交"})
+
+        submitted = 0
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        for q in questions:
+            required = ["image_path", "subject", "question_type"]
+            missing = [k for k in required if not q.get(k)]
+            if missing:
+                continue
+            q["submitted_at"] = ts
+            self.server.parent._pending_queue.put(q)
+            submitted += 1
+            logger.info(f"收到待审批错题: {q.get('subject')} - {q.get('content', '')[:30]}")
+
+        _json_response(self, {"success": True, "submitted_count": submitted, "message": f"已提交 {submitted} 道题"})
+
+    def _handle_batch_analyze(self):
+        content_length = int(self.headers.get("Content-Length", 0))
+        if not content_length:
+            _json_response(self, {"success": False, "message": "Empty request"}, 400)
+            return
+        body = self.rfile.read(content_length)
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            _json_response(self, {"success": False, "message": f"数据解析失败: {e}"}, 400)
+            return
+
+        questions = data.get("questions", [])
+        if not questions:
+            _json_response(self, {"success": False, "message": "questions 为空"}, 400)
+            return
+
+        server = self.server.parent
+        settings = getattr(server, "_settings", None)
+        if not settings or not settings.ai_api_key or not settings.ai_api_base:
+            _json_response(self, {"success": False, "message": "AI API 未配置，请在桌面端设置中填写 API Key 和地址"}, 400)
+            return
+        if not settings.ai_model:
+            _json_response(self, {"success": False, "message": "AI 模型未选择，请在桌面端设置中选择模型"}, 400)
+            return
+
+        # 拼接 Prompt
+        from mistake_book.services.llm_validator import build_batch_prompt, validate_batch_response
+        user_prompt = build_batch_prompt(questions)
+
+        # 调用 LLM（system + user 分离）
+        logger.info(f"批量分析请求: {len(questions)}题, model={settings.ai_model}, base={settings.ai_api_base}")
+        try:
+            # 推理模型（如 qwen3.6-plus/deepseek-reasoner）需更长时间
+            is_reasoner = any(tag in settings.ai_model.lower()
+                            for tag in ('reasoner', '3.6', 'o1', 'o3', 'r1'))
+            timeout = (settings.ai_timeout or 120) * 2 if is_reasoner else (settings.ai_timeout or 120)
+            raw = call_llm_api(
+                api_key=settings.ai_api_key,
+                api_base=settings.ai_api_base,
+                model=settings.ai_model,
+                messages=[
+                    {"role": "system", "content": BATCH_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.1,
+                max_tokens=2048,
+                timeout=timeout,
+            )
+        except Exception as e:
+            logger.error(f"LLM 调用失败: {e}")
+            _json_response(self, {"success": False, "message": f"AI 调用失败: {e}"}, 500)
+            return
+
+        # 校检
+        result = validate_batch_response(raw, len(questions))
+        logger.info(f"批量分析: {len(questions)}题, success={result['success']}, complete={result['complete']}")
+        _json_response(self, result)
+
+    def _handle_chat(self):
+        content_length = int(self.headers.get("Content-Length", 0))
+        if not content_length:
+            _json_response(self, {"success": False, "message": "Empty request"}, 400)
+            return
+        body = self.rfile.read(content_length)
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            _json_response(self, {"success": False, "message": f"数据解析失败: {e}"}, 400)
+            return
+
+        messages = data.get("messages", [])
+        if not messages:
+            _json_response(self, {"success": False, "message": "messages 为空"}, 400)
+            return
+
+        server = self.server.parent
+        settings = getattr(server, "_settings", None)
+        if not settings or not settings.ai_api_key or not settings.ai_api_base:
+            _json_response(self, {"success": False, "message": "AI API 未配置，请在桌面端设置中填写 API Key 和地址"}, 400)
+            return
+        if not settings.ai_model:
+            _json_response(self, {"success": False, "message": "AI 模型未选择"}, 400)
+            return
+
+        # 插入系统提示
+        full_messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT}] + messages
+
+        try:
+            reply = call_llm_api(
+                api_key=settings.ai_api_key,
+                api_base=settings.ai_api_base,
+                model=settings.ai_model,
+                messages=full_messages,
+                temperature=0.7,
+                max_tokens=1024,
+                timeout=settings.ai_timeout or 90,
+            )
+            from mistake_book.services.llm_validator import validate_chat_response
+            reply = validate_chat_response(reply)
+            _json_response(self, {"success": True, "reply": reply})
+        except Exception as e:
+            logger.error(f"Chat 调用失败: {e}")
+            _json_response(self, {"success": False, "message": f"AI 调用失败: {e}"}, 500)
 
 
 class MobileUploadServer:
 
-    def __init__(self, images_dir: Path, port: int = 8888, ocr_engine=None):
+    def __init__(self, images_dir: Path, port: int = 8888, ocr_engine=None, settings=None):
         self.images_dir = images_dir
         self.images_dir.mkdir(parents=True, exist_ok=True)
         self.port = port
         self._ocr_engine = ocr_engine
+        self._settings = settings
         self._server: Optional[HTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._running = False

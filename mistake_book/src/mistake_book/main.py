@@ -7,6 +7,7 @@ import os
 os.environ['EASYOCR_MODULE_PATH'] = 'D:/EasyOCR'
 os.environ['TORCH_HOME'] = 'D:/PyTorch'
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
+os.environ['FLAGS_use_onednn'] = '0'  # PaddlePaddle 禁用 oneDNN，避免 OCR 识别时报错
 
 import warnings
 warnings.filterwarnings('ignore', category=UserWarning, message='.*pin_memory.*')
@@ -22,6 +23,7 @@ except Exception:
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import QTimer
 from mistake_book.config.paths import get_app_paths
+from mistake_book.config.settings import Settings
 from mistake_book.database.db_manager import DatabaseManager
 from mistake_book.core.data_manager import DataManager
 from mistake_book.core.review_scheduler import ReviewScheduler
@@ -48,18 +50,19 @@ def main():
     app.setOrganizationName("MistakeBook")
 
     paths = get_app_paths()
+    settings = Settings.load(paths.config_file)
     db_manager = DatabaseManager(paths.database_file)
     data_manager = DataManager(db_manager)
     scheduler = ReviewScheduler()
 
     from mistake_book.services.ocr_engine import create_ocr_engine
-    ocr_engine = create_ocr_engine(async_init=True)
+    ocr_engine = create_ocr_engine(engine_type=settings.ocr_engine, async_init=True)
     question_service = QuestionService(data_manager, ocr_engine)
     review_service = ReviewService(data_manager, scheduler)
     ui_service = UIService(data_manager)
 
     from mistake_book.services.http_upload import MobileUploadServer
-    mobile_server = MobileUploadServer(paths.images_dir, port=8888, ocr_engine=ocr_engine)
+    mobile_server = MobileUploadServer(paths.images_dir, port=8888, ocr_engine=ocr_engine, settings=settings)
     mobile_server.start()
 
     services = {
@@ -67,6 +70,7 @@ def main():
         'review_service': review_service,
         'ui_service': ui_service,
         'mobile_server': mobile_server,
+        'settings': settings,
     }
 
     event_bus = EventBus()
